@@ -1,0 +1,54 @@
+generator client {
+  provider      = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Invoice {
+  id            Int      @id @default(autoincrement())
+  invoiceNumber String   @unique @map("invoice_number") @db.VarChar(50)
+  invoiceDate   DateTime @map("invoice_date") @db.Date
+  buyerName     String?  @map("buyer_name") @db.VarChar(255)
+  buyerEmail    String?  @map("buyer_email") @db.VarChar(255)
+  buyerPhone    String?  @map("buyer_phone") @db.VarChar(20)
+  buyerGstin    String?  @map("buyer_gstin") @db.VarChar(15)
+  sellerName    String?  @map("seller_name") @db.VarChar(255)
+  sellerEmail   String?  @map("seller_email") @db.VarChar(255)
+  sellerPhone   String?  @map("seller_phone") @db.VarChar(20)
+  sellerGstin   String?  @map("seller_gstin") @db.VarChar(15)
+  invoiceTotal  Decimal  @map("invoice_total") @db.Decimal(12, 2)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  items InvoiceItem[]
+
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id            Int       @id @default(autoincrement())
+  invoiceId     Int       @map("invoice_id")
+  itemName      String?   @map("item_name") @db.VarChar(255)
+  quantity      Decimal?  @db.Decimal(10, 2)
+  unitPrice     Decimal?  @map("unit_price") @db.Decimal(10, 2)
+  taxableAmount Decimal?  @map("taxable_amount") @db.Decimal(12, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  itemGst ItemGst[]
+
+  @@map("invoice_items")
+}
+
+model ItemGst {
+  id            Int     @id @default(autoincrement())
+  invoiceItemId Int     @map("invoice_item_id")
+  gstType       String? @map("gst_type") @db.VarChar(10)
+  gstRate       Decimal? @map("gst_rate") @db.Decimal(5, 2)
+  gstAmount     Decimal? @map("gst_amount") @db.Decimal(12, 2)
+
+  invoiceItem InvoiceItem @relation(fields: [invoiceItemId], references: [id], onDelete: Cascade)
+
+  @@map("item_gst")
+}

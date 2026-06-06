@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice DB – Upload & Query</title>
+  <style>
+    :root {
+      --bg: #0f0f12;
+      --surface: #18181c;
+      --border: #2a2a30;
+      --text: #e4e4e7;
+      --muted: #71717a;
+      --accent: #22d3ee;
+      --accent-dim: #0891b2;
+      --success: #34d399;
+      --error: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      min-height: 100vh;
+      padding: 2rem;
+      line-height: 1.5;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 2rem;
+      color: var(--accent);
+    }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      max-width: 720px;
+    }
+    section h2 {
+      font-size: 1rem;
+      margin: 0 0 1rem 0;
+      color: var(--muted);
+    }
+    input[type="file"] {
+      display: block;
+      margin-bottom: 0.75rem;
+      color: var(--text);
+    }
+    textarea {
+      width: 100%;
+      min-height: 80px;
+      padding: 0.75rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.9rem;
+      resize: vertical;
+    }
+    button {
+      margin-top: 0.75rem;
+      padding: 0.5rem 1rem;
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      border-radius: 6px;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-dim); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .message {
+      margin-top: 1rem;
+      padding: 0.75rem;
+      border-radius: 6px;
+      font-size: 0.875rem;
+    }
+    .message.success { background: rgba(52, 211, 153, 0.15); color: var(--success); }
+    .message.error { background: rgba(248, 113, 113, 0.15); color: var(--error); }
+    .message.info { background: rgba(34, 211, 238, 0.1); color: var(--accent); }
+    pre, .sql {
+      margin-top: 0.5rem;
+      padding: 0.75rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0.75rem;
+      font-size: 0.8rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <h1>Invoice DB – Upload & Query</h1>
+
+  <section>
+    <h2>1. Upload PDF invoice</h2>
+    <input type="file" id="pdfFile" accept=".pdf" />
+    <button type="button" id="uploadBtn">Upload and insert</button>
+    <div id="insertMessage" class="message" style="display: none;"></div>
+  </section>
+
+  <section>
+    <h2>2. Natural language query</h2>
+    <textarea id="queryText" placeholder="e.g. Show all invoices from January 2024"></textarea>
+    <button type="button" id="queryBtn">Run query</button>
+    <div id="queryMessage" class="message" style="display: none;"></div>
+    <div id="querySql" class="sql" style="display: none;"></div>
+    <div id="queryTableWrap" style="margin-top: 1rem;"></div>
+  </section>
+
+  <script>
+    const pdfFile = document.getElementById('pdfFile');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const insertMessage = document.getElementById('insertMessage');
+    const queryText = document.getElementById('queryText');
+    const queryBtn = document.getElementById('queryBtn');
+    const queryMessage = document.getElementById('queryMessage');
+    const querySql = document.getElementById('querySql');
+    const queryTableWrap = document.getElementById('queryTableWrap');
+
+    function showInsertMsg(text, type) {
+      insertMessage.textContent = text;
+      insertMessage.className = 'message ' + (type || 'info');
+      insertMessage.style.display = 'block';
+    }
+
+    uploadBtn.addEventListener('click', async () => {
+      const file = pdfFile.files[0];
+      if (!file) {
+        showInsertMsg('Please select a PDF file.', 'error');
+        return;
+      }
+      uploadBtn.disabled = true;
+      showInsertMsg('Uploading and processing…', 'info');
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const res = await fetch('/api/insert', {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showInsertMsg(data.error || res.statusText, 'error');
+          return;
+        }
+        showInsertMsg(data.message || 'Inserted successfully.', 'success');
+      } catch (e) {
+        showInsertMsg(e.message || 'Request failed.', 'error');
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+
+    function showQueryMsg(text, type) {
+      queryMessage.textContent = text;
+      queryMessage.className = 'message ' + (type || 'info');
+      queryMessage.style.display = 'block';
+    }
+
+    function renderTable(rows) {
+      if (!rows || rows.length === 0) {
+        queryTableWrap.innerHTML = '<p class="message info">No rows returned.</p>';
+        return;
+      }
+      const keys = Object.keys(rows[0]);
+      let html = '<table><thead><tr>';
+      keys.forEach(k => { html += '<th>' + escapeHtml(k) + '</th>'; });
+      html += '</tr></thead><tbody>';
+      rows.forEach(row => {
+        html += '<tr>';
+        keys.forEach(k => {
+          const v = row[k];
+          html += '<td>' + escapeHtml(v == null ? '' : String(v)) + '</td>';
+        });
+        html += '</tr>';
+      });
+      html += '</tbody></table>';
+      queryTableWrap.innerHTML = html;
+    }
+
+    function escapeHtml(s) {
+      const div = document.createElement('div');
+      div.textContent = s;
+      return div.innerHTML;
+    }
+
+    queryBtn.addEventListener('click', async () => {
+      const query = queryText.value.trim();
+      if (!query) {
+        showQueryMsg('Please enter a question.', 'error');
+        return;
+      }
+      queryBtn.disabled = true;
+      queryMessage.style.display = 'none';
+      querySql.style.display = 'none';
+      queryTableWrap.innerHTML = '';
+      showQueryMsg('Running query…', 'info');
+      try {
+        const res = await fetch('/api/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showQueryMsg(data.error || res.statusText, 'error');
+          if (data.generatedSql) {
+            querySql.textContent = data.generatedSql;
+            querySql.style.display = 'block';
+          }
+          return;
+        }
+        showQueryMsg('Query executed.', 'success');
+        if (data.sql) {
+          querySql.textContent = data.sql;
+          querySql.style.display = 'block';
+        }
+        renderTable(data.rows || []);
+      } catch (e) {
+        showQueryMsg(e.message || 'Request failed.', 'error');
+      } finally {
+        queryBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
